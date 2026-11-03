@@ -1,14 +1,13 @@
 # AI LLM-Based Car Lease Contract Review and Negotiation Assistant (LeaseGuard Pro)
 
 [![Live App](https://img.shields.io/badge/Live%20Demo-Render-blue?style=for-the-badge&logo=render)](https://leaseguard-frontend.onrender.com)
-[![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi)](https://leaseguard-backend.onrender.com/docs)
+[![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi)](https://leaseguard-backend-3tuv.onrender.com/docs)
 [![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit)](https://leaseguard-frontend.onrender.com)
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-yellow?style=for-the-badge&logo=python)](https://python.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-336791?style=for-the-badge&logo=postgresql)](https://www.postgresql.org)
 
-🚀 **Live Web Application**: [https://leaseguard-frontend.onrender.com](https://leaseguard-frontend.onrender.com)  
-📖 **Interactive API Documentation**: [https://leaseguard-backend.onrender.com/docs](https://leaseguard-backend.onrender.com/docs)  
-🩺 **Backend Health Check**: [https://leaseguard-backend.onrender.com/health](https://leaseguard-backend.onrender.com/health)
+🚀 **Live Frontend Dashboard**: [https://leaseguard-frontend.onrender.com](https://leaseguard-frontend.onrender.com)  
+⚙️ **Live Backend API**: [https://leaseguard-backend-3tuv.onrender.com/docs](https://leaseguard-backend-3tuv.onrender.com/docs)
 
 ---
 
