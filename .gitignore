@@ -1,0 +1,16 @@
+# API Keys and Secrets
+.env
+
+# Databases
+*.db
+*.sqlite
+*.sql
+*.dump
+
+# Python Environment
+__pycache__/
+*.pyc
+venv/
+.venv/
+uploads/
+temp_*.pdf
