@@ -6,10 +6,18 @@ import plotly.graph_objects as go
 
 # --- CONFIGURATION ---
 raw_backend = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").strip().rstrip("/")
-if not raw_backend.startswith("http://") and not raw_backend.startswith("https://"):
-    BASE_URL = f"https://{raw_backend}"
+if "://" in raw_backend:
+    _, host_part = raw_backend.split("://", 1)
 else:
-    BASE_URL = raw_backend
+    host_part = raw_backend
+
+if "localhost" in host_part or "127.0.0.1" in host_part:
+    BASE_URL = f"http://{host_part}"
+else:
+    # If Render passed only service name without domain, append .onrender.com
+    if "." not in host_part.split(":")[0]:
+        host_part = f"{host_part}.onrender.com"
+    BASE_URL = f"https://{host_part}"
 st.set_page_config(
     page_title="LeaseGuard Pro", 
     page_icon="🚗", 
