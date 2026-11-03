@@ -38,4 +38,4 @@ databases:
     plan: free
     region: oregon
     databaseName: car_contract_production
-    user: postgres
+    user: leaseguard

@@ -5,7 +5,11 @@ import uuid
 import plotly.graph_objects as go
 
 # --- CONFIGURATION ---
-BASE_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
+raw_backend = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").strip().rstrip("/")
+if not raw_backend.startswith("http://") and not raw_backend.startswith("https://"):
+    BASE_URL = f"https://{raw_backend}"
+else:
+    BASE_URL = raw_backend
 st.set_page_config(
     page_title="LeaseGuard Pro", 
     page_icon="🚗", 
