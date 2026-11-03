@@ -121,6 +121,8 @@ def clean_display(value):
     return s
 
 def format_inr(value, raw_val=None, currency=None):
+    if value is not None and isinstance(value, str) and ("no purchase" in value.lower() or "return only" in value.lower()):
+        return "❌ No Purchase Option (Return Only)"
     try:
         val = float(value)
         if val == 0:
@@ -140,6 +142,8 @@ def format_inr(value, raw_val=None, currency=None):
         
         return f"₹{val:,.0f}"
     except Exception:
+        if value and any(k in str(value).lower() for k in ["no purchase", "return only"]):
+            return "❌ No Purchase Option (Return Only)"
         return "⚠️ Not Disclosed"
 
 def create_gauge(score):
@@ -310,16 +314,31 @@ elif st.session_state.menu_selection == "Contract Analysis":
         banner_title = "Extracted Terms (USD Standardized to INR)" if curr == "USD" else "Extracted Terms (INR Standardized)"
         st.markdown(f"### 🔓 {banner_title}")
         
+        # Format mileage display
+        raw_miles = sla.get('mileage_allowance_yr')
+        if str(raw_miles).strip().lower() in ["unlimited", "unlimited miles"]:
+            miles_disp = "Unlimited Miles / Year"
+        elif str(raw_miles).isdigit():
+            miles_disp = f"{int(raw_miles):,} Miles/yr"
+        else:
+            miles_disp = str(raw_miles or "12,000 Miles/yr")
+
+        # Format buyout option
+        if str(buyout_val).strip().lower() in ["no purchase option", "no purchase option (return only)"] or "no purchase" in str(buyout_val).lower():
+            buyout_disp = "❌ No Purchase Option (Return Only)"
+        else:
+            buyout_disp = format_inr(buyout_val, raw_buyout, curr)
+
         terms = [
-            ("Buyout Option", format_inr(buyout_val, raw_buyout, curr)), 
+            ("Buyout Option", buyout_disp), 
             ("Dealer Price", format_inr(dealer_price, raw_dealer, curr)), 
             ("Market Value", format_inr(p.get("market_value"), currency="INR")), 
             ("Interest Rate / APR", apr_str),
             ("Lease Term", f"{sla.get('term_months') or 36} Months"), 
             ("Monthly Payment", format_inr(mp_val, raw_mp, curr)),
             ("Down Payment", format_inr(dp_val, raw_dp, curr)), 
-            ("Residual Value", format_inr(rv_val, raw_rv, curr)),
-            ("Annual Miles", f"{int(sla.get('mileage_allowance_yr', 12000)):,} Miles/yr" if str(sla.get('mileage_allowance_yr')).isdigit() else f"{sla.get('mileage_allowance_yr')}"), 
+            ("Residual Value", buyout_disp if "no purchase" in str(buyout_val).lower() else format_inr(rv_val, raw_rv, curr)),
+            ("Annual Miles", miles_disp), 
             ("Maintenance", sla.get("maintenance_resp")),
             ("Warranty", sla.get("warranty_summary")), 
             ("Late Fees", sla.get("late_fee_policy"))

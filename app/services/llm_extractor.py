@@ -57,32 +57,42 @@ def extract_sla_rule_based(text: str) -> dict:
     usd_multiplier = USD_INR_RATE if is_usd else 1.0
 
     # 1. Year
-    year_match = re.search(r'\b(20[12][0-9])\b', clean_text)
-    if year_match:
-        data["year"] = int(year_match.group(1))
+    yr_lbl = re.search(r'YEAR:\s*[-:]*\s*([0-9]{4})', clean_text, re.IGNORECASE)
+    if yr_lbl:
+        data["year"] = int(yr_lbl.group(1))
     else:
-        data["year"] = 2024
+        year_match = re.search(r'\b(20[12][0-9])\b', clean_text)
+        data["year"] = int(year_match.group(1)) if year_match else 2024
 
     # 2. Make & Model
-    known_makes = [
-        "Honda", "Toyota", "Ford", "Chevrolet", "BMW", "Mercedes-Benz", "Mercedes", "Audi",
-        "Hyundai", "Kia", "Nissan", "Volkswagen", "Tesla", "Subaru", "Mazda", "Lexus",
-        "Volvo", "Tata", "Mahindra", "Maruti Suzuki", "Maruti", "Jeep", "Porsche"
-    ]
-    for make in known_makes:
-        pattern = rf'\b{re.escape(make)}\b(?:\s+([A-Za-z0-9\-]+))?'
-        m = re.search(pattern, clean_text, re.IGNORECASE)
-        if m:
-            data["make"] = make
-            # Look for explicit "Model: <name>" label
-            model_match = re.search(r'(?:Vehicle Model|Model)[:\s]*([A-Za-z0-9\-]+)', clean_text, re.IGNORECASE)
-            if model_match and model_match.group(1).lower() not in ["lease", "vehicle", "car", "year", "make", "toyota", "honda"]:
-                data["model"] = model_match.group(1).capitalize()
-            elif m.group(1) and m.group(1).lower() not in ["lease", "vehicle", "car", "agreement", "sedan", "suv", "model"]:
-                data["model"] = m.group(1).capitalize()
-            else:
-                data["model"] = "Model"
-            break
+    mk_lbl = re.search(r'MAKE:\s*[-:]*\s*([A-Za-z]+)', clean_text, re.IGNORECASE)
+    md_lbl = re.search(r'MODEL:\s*[-:]*\s*([A-Za-z0-9\s\-]+?)(?:\n|MILEAGE|COLOR|YEAR)', clean_text, re.IGNORECASE)
+    if mk_lbl:
+        data["make"] = mk_lbl.group(1).strip()
+    if md_lbl:
+        data["model"] = md_lbl.group(1).strip()
+
+    if not data.get("make") or not data.get("model"):
+        known_makes = [
+            "Honda", "Toyota", "Ford", "Chevrolet", "BMW", "Mercedes-Benz", "Mercedes", "Audi",
+            "Hyundai", "Kia", "Nissan", "Volkswagen", "Tesla", "Subaru", "Mazda", "Lexus",
+            "Volvo", "Tata", "Mahindra", "Maruti Suzuki", "Maruti", "Jeep", "Porsche"
+        ]
+        for make in known_makes:
+            pattern = rf'\b{re.escape(make)}\b(?:\s+([A-Za-z0-9\-]+))?'
+            m = re.search(pattern, clean_text, re.IGNORECASE)
+            if m:
+                if not data.get("make"):
+                    data["make"] = make
+                model_match = re.search(r'(?:Vehicle Model|Model)[:\s]*([A-Za-z0-9\-]+)', clean_text, re.IGNORECASE)
+                if not data.get("model"):
+                    if model_match and model_match.group(1).lower() not in ["lease", "vehicle", "car", "year", "make", "toyota", "honda"]:
+                        data["model"] = model_match.group(1).capitalize()
+                    elif m.group(1) and m.group(1).lower() not in ["lease", "vehicle", "car", "agreement", "sedan", "suv", "model"]:
+                        data["model"] = m.group(1).capitalize()
+                    else:
+                        data["model"] = "Model"
+                break
 
     # 3. APR / Money Factor
     apr_match = re.search(r'(?:APR|Interest Rate|Lease Rate)[\s\S]{0,30}?([0-9]+(?:\.[0-9]+)?)\s*%', clean_text, re.IGNORECASE)
@@ -100,32 +110,55 @@ def extract_sla_rule_based(text: str) -> dict:
     if term_match:
         data["term_months"] = int(term_match.group(1))
     else:
-        term_label = re.search(r'(?:Lease Term|Number of Months|Term)[\s\S]{0,30}?([0-9]{2})\b', clean_text, re.IGNORECASE)
-        if term_label:
-            data["term_months"] = int(term_label.group(1))
+        # Check date range e.g. "01-01-2024 ... through 01-01-2028"
+        date_m = re.search(r'(?:day|date)?\s*([0-9]{2}[-/][0-9]{2}[-/](20[0-9]{2}))[\s\S]{0,60}?through\s*([0-9]{2}[-/][0-9]{2}[-/](20[0-9]{2}))', clean_text, re.IGNORECASE)
+        if date_m:
+            diff_yrs = max(1, int(date_m.group(4)) - int(date_m.group(2)))
+            data["term_months"] = diff_yrs * 12
         else:
-            data["term_months"] = 36
+            term_label = re.search(r'(?:Lease Term|Number of Months|Term)[\s\S]{0,30}?([0-9]{2})\b', clean_text, re.IGNORECASE)
+            if term_label:
+                data["term_months"] = int(term_label.group(1))
+            else:
+                data["term_months"] = 36
 
-    # Helper function for extracting numeric amounts
+    # Helper function for extracting numeric amounts with k / lakh support
+    def parse_token(token):
+        if not token:
+            return None
+        s = str(token).lower().replace('$', '').replace('₹', '').replace(',', '').strip()
+        mult = 1.0
+        if s.endswith('k'):
+            mult = 1000.0
+            s = s[:-1].strip()
+        elif s.endswith('lakh') or s.endswith('lac'):
+            mult = 100000.0
+            s = s.replace('lakh', '').replace('lac', '').strip()
+        elif s.endswith('cr') or s.endswith('crore'):
+            mult = 10000000.0
+            s = s.replace('crore', '').replace('cr', '').strip()
+        try:
+            val = float(s) * mult
+            if val > 0:
+                return val
+        except ValueError:
+            return None
+        return None
+
     def find_amount(patterns):
         for pat in patterns:
             m = re.search(pat, clean_text, re.IGNORECASE)
             if m:
-                # Capture the digits group
                 for g in m.groups():
-                    if g:
-                        clean_num = str(g).replace('$', '').replace('₹', '').replace(',', '').strip()
-                        try:
-                            val = float(clean_num)
-                            if val > 0:
-                                return val
-                        except ValueError:
-                            continue
+                    val = parse_token(g)
+                    if val is not None and val > 0:
+                        return val
         return None
 
     # 5. Monthly Payment
     mp_raw = find_amount([
-        r'(?:Monthly Lease Amount|Base Monthly Payment|Monthly Payment|Monthly Lease Payment|Payment of)[\s\S]{0,35}?(?:[\$₹]|USD|INR)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})?|[0-9]+(?:\.[0-9]{2})?)',
+        r'([0-9]+(?:\.[0-9]+)?\s*k?)\s*(?:\/|\s*per\s*)\s*Month',
+        r'(?:Monthly Lease Amount|Base Monthly Payment|Monthly Payment|Monthly Lease Payment|Payment of)[\s\S]{0,35}?(?:[\$₹]|USD|INR)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})?|[0-9]+(?:\.[0-9]+)?\s*k\b|[0-9]+(?:\.[0-9]{2})?)',
         r'Payment of[\s\S]{0,30}?(?:[\$₹]|USD|INR)?\s*([0-9,]+(?:\.[0-9]{2})?)\s*(?:per month|each month|\/month)'
     ])
     if mp_raw:
@@ -137,7 +170,8 @@ def extract_sla_rule_based(text: str) -> dict:
 
     # 6. Down Payment / Deposit
     dp_raw = find_amount([
-        r'(?:Deposit Amount|Security Deposit|Down Payment|Capitalized Cost Reduction|Cap Cost Reduction|Due at Signing)[\s\S]{0,35}?(?:[\$₹]|USD|INR)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})?|[0-9]{2,}(?:\.[0-9]{2})?)',
+        r'(?:security deposit|deposit|refundable deposit)[\s\S]{0,60}?(?:amount of\s*|of\s*)?([0-9]+(?:\.[0-9]+)?\s*k\b|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?|[0-9]{3,})',
+        r'(?:Deposit Amount|Security Deposit|Down Payment|Capitalized Cost Reduction|Cap Cost Reduction|Due at Signing)[\s\S]{0,35}?(?:[\$₹]|USD|INR)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})?|[0-9]+(?:\.[0-9]+)?\s*k\b|[0-9]{2,}(?:\.[0-9]{2})?)',
         r'Total Due at Delivery[\s\S]{0,30}?(?:[\$₹]|USD|INR)?\s*([0-9,]+(?:\.[0-9]{2})?)'
     ])
     if dp_raw:
@@ -148,24 +182,36 @@ def extract_sla_rule_based(text: str) -> dict:
         data["down_payment"] = 0.0
 
     # 7. Residual Value / Buyout / Purchase Price
-    rv_raw = find_amount([
-        r'(?:Purchase Price|Purchase Option Price|Buyout Price|Buyout Option|Residual Value|Vehicle Residual|End of Term Value)[\s\S]{0,50}?(?:[\$₹]|USD|INR)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?|[0-9]{4,}(?:\.[0-9]{2})?)'
-    ])
-    if rv_raw:
-        data["raw_residual_value"] = rv_raw
-        data["residual_value"] = round(rv_raw * usd_multiplier, 2)
-        data["purchase_option_price"] = round(rv_raw * usd_multiplier, 2)
-    else:
-        data["raw_residual_value"] = 0.0
+    has_no_buyout = re.search(r'\b(?:will not have the option to purchase|no option to purchase|no buyout option|not have any option to purchase)\b', clean_text, re.IGNORECASE)
+    if has_no_buyout:
+        data["raw_residual_value"] = "No Purchase Option"
         data["residual_value"] = 0.0
         data["purchase_option_price"] = 0.0
+        data["buyout_price"] = "No Purchase Option"
+    else:
+        rv_raw = find_amount([
+            r'(?:Purchase Price|Purchase Option Price|Buyout Price|Buyout Option|Residual Value|Vehicle Residual|End of Term Value)[\s\S]{0,50}?(?:[\$₹]|USD|INR)?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?|[0-9]{4,}(?:\.[0-9]{2})?)'
+        ])
+        if rv_raw:
+            data["raw_residual_value"] = rv_raw
+            data["residual_value"] = round(rv_raw * usd_multiplier, 2)
+            data["purchase_option_price"] = round(rv_raw * usd_multiplier, 2)
+            data["buyout_price"] = round(rv_raw * usd_multiplier, 2)
+        else:
+            data["raw_residual_value"] = 0.0
+            data["residual_value"] = 0.0
+            data["purchase_option_price"] = 0.0
+            data["buyout_price"] = 0.0
 
     # 8. Annual Mileage
-    miles_match = re.search(r'(?:Annual Mileage Limit|Annual Mileage|Mileage Allowance|Annual Miles|Miles per Year)[\s\S]{0,35}?([0-9]{1,3}(?:,[0-9]{3})*|[0-9]{4,})', clean_text, re.IGNORECASE)
-    if miles_match:
-        data["mileage_allowance_yr"] = int(miles_match.group(1).replace(',', ''))
+    if re.search(r'\bunlimited\s*(?:miles|km|mileage)\b', clean_text, re.IGNORECASE):
+        data["mileage_allowance_yr"] = "Unlimited"
     else:
-        data["mileage_allowance_yr"] = 12000
+        miles_match = re.search(r'(?:Annual Mileage Limit|Annual Mileage|Mileage Allowance|Annual Miles|Miles per Year)[\s\S]{0,35}?([0-9]{1,3}(?:,[0-9]{3})*|[0-9]{4,})', clean_text, re.IGNORECASE)
+        if miles_match:
+            data["mileage_allowance_yr"] = int(miles_match.group(1).replace(',', ''))
+        else:
+            data["mileage_allowance_yr"] = 12000
 
     # 9. Mileage Overage Fee
     overage_match = re.search(r'(?:Excess Mileage Charge|Overage Fee|per excess (?:mile|km))[\s\S]{0,35}?(?:[\$₹]|USD|INR)?\s*(0\.[0-9]{2}|[0-9]+(?:\.[0-9]{2})?)', clean_text, re.IGNORECASE)
@@ -194,20 +240,23 @@ def extract_sla_rule_based(text: str) -> dict:
         if early_general and len(early_general.group(1).strip()) > 15:
             data["early_termination_fee"] = early_general.group(1).strip()
         else:
-            data["early_termination_fee"] = "Early termination subject to penalty and remaining lease depreciation."
+            data["early_termination_fee"] = "No cancellation period prior to end of term; early termination requires Lessor consent."
 
     # 12. Maintenance & Warranty
     maint_match = re.search(r'([^\n.]*responsible for[^\n.]*maintenance[^\n.]*)', clean_text, re.IGNORECASE)
     if maint_match:
         data["maintenance_resp"] = maint_match.group(1).strip()
     else:
-        data["maintenance_resp"] = "Lessee is responsible for all routine scheduled vehicle maintenance."
+        data["maintenance_resp"] = "Lessee agrees at its expense to maintain vehicle in good running order."
 
-    warr_match = re.search(r'([^\n.]*warranty[^\n.]*)', clean_text, re.IGNORECASE)
-    if warr_match and len(warr_match.group(1).strip()) > 15:
-        data["warranty_summary"] = warr_match.group(1).strip()
+    if re.search(r'("as is" condition|as-is condition|as is|no warranty)', clean_text, re.IGNORECASE):
+        data["warranty_summary"] = "Sold 'As-Is' (No Warranty Provided by Lessor)"
     else:
-        data["warranty_summary"] = "Standard Manufacturer Factory Warranty (3-Year / 36,000 Miles)."
+        warr_match = re.search(r'([^\n.]*warranty[^\n.]*)', clean_text, re.IGNORECASE)
+        if warr_match and len(warr_match.group(1).strip()) > 15:
+            data["warranty_summary"] = warr_match.group(1).strip()
+        else:
+            data["warranty_summary"] = "Standard Manufacturer Factory Warranty (3-Year / 36,000 Miles)."
 
     data["currency"] = "USD" if is_usd else "INR"
     return data

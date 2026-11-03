@@ -10,15 +10,24 @@ logger = logging.getLogger(__name__)
 
 # --- HELPER FUNCTIONS ---
 def to_float(value, default=0.0):
-    """Safely converts currency strings to floats."""
+    """Safely converts currency strings to floats, including k (thousands) and lakh abbreviations."""
     try:
         if value is None:
             return default
         if isinstance(value, (int, float)):
             return float(value)
-        # Remove currency symbols and commas
-        clean_str = str(value).replace('$', '').replace('₹', '').replace(',', '').strip()
-        return float(clean_str)
+        s = str(value).lower().replace('$', '').replace('₹', '').replace(',', '').strip()
+        mult = 1.0
+        if s.endswith('k'):
+            mult = 1000.0
+            s = s[:-1].strip()
+        elif s.endswith('lakh') or s.endswith('lac'):
+            mult = 100000.0
+            s = s.replace('lakh', '').replace('lac', '').strip()
+        elif s.endswith('cr') or s.endswith('crore'):
+            mult = 10000000.0
+            s = s.replace('crore', '').replace('cr', '').strip()
+        return float(s) * mult
     except (ValueError, TypeError):
         return default
 
@@ -96,15 +105,28 @@ def extract_financials_rule_based(raw_text: str) -> dict:
     # Priority C: Mathematical Fallback (Implied Capitalized Cost)
     # Implied Cost = (Monthly Payment * Lease Term) + Down Payment + Residual Value
     if dealer_price == 0.0:
-        mp_m = re.search(r'(?:Monthly Lease Amount|Base Monthly Payment|Monthly Payment|Monthly Lease Payment|Payment of)[\s\S]{0,35}?' + num_pat, text, re.IGNORECASE)
+        mp_m = re.search(r'([0-9]+(?:\.[0-9]+)?\s*k?)\s*(?:\/|\s*per\s*)\s*Month', text, re.IGNORECASE)
+        if not mp_m:
+            mp_m = re.search(r'(?:Monthly Lease Amount|Base Monthly Payment|Monthly Payment|Monthly Lease Payment|Payment of)[\s\S]{0,35}?' + num_pat, text, re.IGNORECASE)
+        
         term_m = re.search(r'\b(24|36|39|42|48|60)\s*(?:months?|mos?)\b', text, re.IGNORECASE)
-        dp_m = re.search(r'(?:Deposit Amount|Security Deposit|Down Payment|Capitalized Cost Reduction|Cap Cost Reduction|Due at Signing)[\s\S]{0,35}?' + num_pat, text, re.IGNORECASE)
+        date_m = re.search(r'(?:day|date)?\s*([0-9]{2}[-/][0-9]{2}[-/](20[0-9]{2}))[\s\S]{0,60}?through\s*([0-9]{2}[-/][0-9]{2}[-/](20[0-9]{2}))', text, re.IGNORECASE)
+        
+        dp_m = re.search(r'(?:security deposit|deposit|refundable deposit)[\s\S]{0,60}?(?:amount of\s*|of\s*)?([0-9]+(?:\.[0-9]+)?\s*k\b|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?|[0-9]{3,})', text, re.IGNORECASE)
+        if not dp_m:
+            dp_m = re.search(r'(?:Deposit Amount|Security Deposit|Down Payment|Capitalized Cost Reduction|Cap Cost Reduction|Due at Signing)[\s\S]{0,35}?' + num_pat, text, re.IGNORECASE)
         
         mp = to_float(mp_m.group(1)) if mp_m else 0.0
-        term = float(term_m.group(1)) if term_m else 36.0
+        if term_m:
+            term = float(term_m.group(1))
+        elif date_m:
+            term = float(max(1, int(date_m.group(4)) - int(date_m.group(2))) * 12)
+        else:
+            term = 36.0
+
         dp = to_float(dp_m.group(1)) if dp_m else 0.0
         
-        if mp > 0 and (buyout_price > 0 or dp > 0):
+        if mp > 0 and (buyout_price > 0 or dp > 0 or term > 0):
             dealer_price = round((mp * term) + dp + (buyout_price or 0), 2)
             logger.info(f"Calculated implied dealer price: {dealer_price} (currency: {'USD' if is_usd else 'INR'})")
 
