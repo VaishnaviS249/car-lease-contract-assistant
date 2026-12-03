@@ -21,8 +21,8 @@ if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
 active_url = fallback_url
 if DATABASE_URL and DATABASE_URL.strip() and not DATABASE_URL.startswith("sqlite"):
     try:
-        # Test connection with short timeout so it doesn't hang if server is unreachable or blocked
-        test_engine = create_engine(DATABASE_URL, connect_args={"connect_timeout": 2} if "postgresql" in DATABASE_URL else {})
+        # Test connection with a 10s timeout to allow serverless PostgreSQL (e.g. Neon) cold wake-ups
+        test_engine = create_engine(DATABASE_URL, connect_args={"connect_timeout": 10} if "postgresql" in DATABASE_URL else {})
         with test_engine.connect() as conn:
             active_url = DATABASE_URL
             logger.info("Connected to PostgreSQL database successfully.")
@@ -32,9 +32,14 @@ if DATABASE_URL and DATABASE_URL.strip() and not DATABASE_URL.startswith("sqlite
 else:
     active_url = fallback_url
 
-connect_args = {"check_same_thread": False} if active_url.startswith("sqlite") else {}
+if active_url.startswith("sqlite"):
+    connect_args = {"check_same_thread": False}
+elif "postgresql" in active_url:
+    connect_args = {"connect_timeout": 10}
+else:
+    connect_args = {}
 
-engine = create_engine(active_url, connect_args=connect_args)
+engine = create_engine(active_url, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
